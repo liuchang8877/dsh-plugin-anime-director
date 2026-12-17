@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>墨刃 · InkBlade Studio</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/studio.css">
+  <script defer src="/studio.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg class="seal" viewBox="0 0 32 32" aria-hidden="true">
+        <path fill="currentColor" d="M4 1 28 1.5Q31 1.5 31 5L30.6 28Q30 31 27 31L3 30.6Q1 30 1 27L1.3 4Q1.5 1 4 1Z"/>
+        <g fill="#fff5e9">
+          <path d="M6 6.5 25.8 5l-1.6 17.2q-.5 4-4.1 4.7l-4.7-5 5.2.9L22 9l-5 .3q-1.2 12.4-12.5 17 7.7-7.4 8.6-16.7l-6 .4Z"/>
+          <path d="M5 11.6q7.8 1.4 14.6 5.3L18 20Z"/>
+        </g>
+      </svg>
+      <strong>InkBlade Studio</strong><span class="crumb">墨刃 <span>·</span> <span id="aspect">21:9</span></span>
+    </div>
+    <nav class="segments views" aria-label="工作视图">
+      <button data-view="video" aria-pressed="true"><i data-icon="screen"></i>审片台</button>
+      <button data-view="ref" aria-pressed="false"><i data-icon="image"></i>设定参考表</button>
+      <button data-view="contact" aria-pressed="false"><i data-icon="grid"></i>镜头接触表</button>
+    </nav>
+    <div class="actions">
+      <label class="version" title="切换版本">
+        <i data-icon="layers"></i>
+        <select id="cut-picker" aria-label="切换版本" disabled></select>
+        <i data-icon="down"></i>
+      </label>
+      <button id="plugin-btn" aria-haspopup="dialog">
+        <span class="light"></span>dsh 引擎<i data-icon="plug"></i>
+      </button>
+      <button class="primary bake" id="bake-top-btn" disabled><i data-icon="export"></i><span>烘焙新版本</span></button>
+    </div>
+  </header>
+
+  <main>
+    <section class="stage" aria-label="电影审片">
+      <div class="theater" id="theater">
+        <div class="viewport" id="viewport">
+          <video id="player" preload="auto" playsinline></video>
+          <canvas id="fx-canvas" hidden></canvas>
+          <div class="hud shot"><i data-icon="slate"></i><span id="hud-shot"></span></div>
+          <div class="hud time"><time id="hud-tc"></time><span id="hud-frame"></span></div>
+          <div class="viewer-actions">
+            <button id="sound" title="静音" aria-label="静音"><i data-icon="sound"></i></button>
+            <button id="fullscreen" title="全屏审片" aria-label="全屏审片"><i data-icon="expand"></i></button>
+          </div>
+        </div>
+        <div id="lightbox" hidden>
+          <img id="ref-img" alt="角色设定参考表" hidden>
+          <img id="contact-img" alt="镜头接触表" hidden>
+        </div>
+        <button id="zoom" hidden><i data-icon="zoom"></i><span>100%</span></button>
+        <div id="stage-message" role="status">正在载入成片…</div>
+      </div>
+
+      <div class="deck">
+        <section id="look" aria-label="光学调色" inert>
+          <div>
+            <div class="look-header">
+              <strong><i data-icon="sliders"></i>光学调色</strong>
+              <small id="fx-engine-lbl">WebGL2 实时预览</small>
+              <button id="save-look"><i data-icon="save"></i>保存参数</button>
+              <button class="bake" id="bake-look" disabled><i data-icon="export"></i><span>烘焙为新版</span></button>
+              <button id="close-look" aria-label="关闭调色" title="关闭调色 (Esc)"><i data-icon="close"></i></button>
+            </div>
+            <div class="presets" role="group" aria-label="风格预设">
+              <button data-preset="raw">原画直出</button>
+              <button data-preset="finish35">35mm 胶片</button>
+              <button data-preset="ukiyo305">浮世绘宣纸</button>
+              <button data-preset="ink81">飞白水墨</button>
+              <button data-preset="ember48">余烬夜色</button>
+            </div>
+            <div class="sliders">
+              <label>暖红光晕<output></output><input type="range" min="0" max="100" name="halation"></label>
+              <label>胶片颗粒<output></output><input type="range" min="0" max="100" name="grain"></label>
+              <label>暗部接触影<output></output><input type="range" min="0" max="100" name="shadow"></label>
+              <label>影院暗角<output></output><input type="range" min="0" max="100" name="vignette"></label>
+            </div>
+          </div>
+        </section>
+
+        <div id="timeline">
+          <div id="shot-track" role="slider" tabindex="0" aria-label="时间轴" aria-valuemin="0" aria-valuenow="0">
+            <div id="ruler"></div>
+            <div id="shot-blocks"></div>
+            <div id="playhead"></div>
+          </div>
+          <div id="pin-layer"></div>
+          <div id="pin-preview" role="tooltip" hidden></div>
+        </div>
+        <div class="transport">
+          <div class="playback">
+            <button id="play-btn" aria-label="播放" title="播放 (Space)"><i data-icon="play"></i></button>
+            <button id="prev-f" title="后退 1 帧 (←)" aria-label="-1 帧"><i data-icon="prev"></i><span>-1 帧</span></button>
+            <button id="next-f" title="前进 1 帧 (→)" aria-label="+1 帧"><i data-icon="next"></i><span>+1 帧</span></button>
+            <button id="speed-btn" title="切换播放速度"><i data-icon="speed"></i><span>1.0x</span></button>
+            <span class="keys" aria-hidden="true"><kbd>Space</kbd><kbd>←</kbd><kbd>→</kbd></span>
+          </div>
+          <div class="segments verdict" role="group" aria-label="审片决定">
+            <button data-v="like"><i data-icon="check"></i>通过</button>
+            <button data-v="needs_work"><i data-icon="edit"></i>需微调</button>
+            <button data-v="dislike"><i data-icon="repeat"></i>重拍</button>
+          </div>
+          <div class="direct">
+            <button id="toggle-look" aria-expanded="false" aria-controls="look" title="光学调色 (L)"><i data-icon="sliders"></i>光学调色</button>
+            <button id="focus-note" title="钉住批注 (C)"><i data-icon="pin"></i>钉住批注</button>
+          </div>
+        </div>
+        <form id="note-bar">
+          <i data-icon="comment"></i>
+          <input id="note-input" type="text" aria-label="帧级批注" autocomplete="off" placeholder="留下帧级修改意见…">
+          <button type="button" id="mic-btn" aria-label="语音输入" title="语音输入"><i data-icon="mic"></i></button>
+          <button id="pin-note-btn" disabled><i data-icon="pin"></i><span>钉住</span></button>
+        </form>
+      </div>
+    </section>
+
+    <aside aria-label="工作面板">
+      <nav class="tabs" aria-label="检查器">
+        <button data-tab="director" aria-pressed="true"><i data-icon="director"></i>dsh 导演</button>
+        <button data-tab="notes" aria-pressed="false"><i data-icon="comment"></i><span>批注 (<span id="note-cnt">0</span>)</span></button>
+        <button data-tab="qa" aria-pressed="false"><i data-icon="shield"></i>质检</button>
+      </nav>
+      <section id="director" class="pane">
+        <div id="chat-feed" role="log" aria-label="导演对话">
+          <div id="intro">
+            <div class="byline"><span class="avatar"><i data-icon="director"></i></span><strong>dsh 导演</strong><small id="model"></small></div>
+            <p id="context"></p>
+            <p>我可以帮你核对版本差异、整理帧级批注，或将选定的风格烘焙为新版本。</p>
+          </div>
+          <div id="conversation"></div>
+        </div>
+        <div id="prompts">
+          <button data-q="核对当前项目全部版本和物理防穿模指标，简洁汇报差异。"><i data-icon="layers"></i>核对版本与物理指标<i data-icon="diagonal"></i></button>
+          <button data-q="读取当前版本的时间码批注，按镜头给出尽量少改动的修改方案。"><i data-icon="comment"></i>按批注生成修改方案<i data-icon="diagonal"></i></button>
+          <button data-q="基于当前版本用飞白水墨 (ink81) 风格烘焙一个新版本成片。"><i data-icon="brush"></i>用飞白水墨烘焙新版<i data-icon="diagonal"></i></button>
+        </div>
+        <div class="scenery" aria-hidden="true">
+          <svg viewBox="0 0 368 162" preserveAspectRatio="xMidYMax slice">
+            <defs>
+              <linearGradient id="mist" x2="0" y2="1">
+                <stop stop-color="#596273"/><stop offset="1" stop-color="#161920"/>
+              </linearGradient>
+              <linearGradient id="moon" x2="0" y2="1">
+                <stop stop-color="#778191"/><stop offset="1" stop-color="#282f39"/>
+              </linearGradient>
+              <path id="pine" d="M0 0l-3 9 2-1-4 7 3-1-5 8 4-2-6 10 8-3v6h2v-6l8 3-6-10 4 2-5-8 3 1-4-7 2 1z"/>
+            </defs>
+            <circle cx="248" cy="61" r="32" fill="url(#moon)"/>
+            <g fill="#111318">
+              <path d="M191 62l65-2-34 2 5 1h-17zm47-13 51-3 8 3zm24 19 63-1 14 2z"/>
+              <path d="M0 57 8 54 16 58 26 57 57 68 75 75 82 73 113 89 144 81 167 72 169 73 186 66 193 68 203 71 209 70 235 80 255 83 274 74 280 71 288 72 320 60 330 52 334 54 357 44 368 45V162H0" fill="url(#mist)" opacity=".55"/>
+              <path fill="url(#mist)" d="M0 67 19 73 23 72 31 76 41 77 63 87 73 86 83 90 101 91 135 104 146 102 161 105 202 89 207 90 221 83 237 82 245 79 277 87 289 90 312 77 327 75 333 72 341 72 368 57V162H0"/>
+              <path d="m0 94 63 12 23 8 41 1 36 11 17-3 27 3 17-5 17 2 55-20 12 1 60-16v74H0"/>
+              <path d="M270 89q27 3 54 0l-4 5h-46zm4 9h46v2h-46zm7-5h4l-1 18h-5zm28 0h4l2 18h-5zm-14 0h4v6h-4z"/>
+              <use href="#pine" x="9" y="71"/><use href="#pine" x="19" y="79"/>
+              <use href="#pine" x="34" y="83"/><use href="#pine" x="48" y="81"/>
+              <use href="#pine" x="59" y="91"/><use href="#pine" x="350" y="66"/>
+              <use href="#pine" x="339" y="70"/><use href="#pine" x="326" y="81"/>
+              <use href="#pine" x="364" y="56"/>
+            </g>
+            <path fill="#626b79" d="M107 53q6-1 9 2 2-5 8-6-5 3-7 8zm23-12q4 0 7 2 3-4 8-4-5 2-8 6zm23 10 6 1 5-4-5 6z"/>
+          </svg>
+        </div>
+        <form id="command">
+          <textarea id="dsh-input" rows="2" placeholder="给 dsh 导演下指令…" aria-label="导演指令"></textarea>
+          <div class="command-footer">
+            <i data-icon="slate"></i><span id="current-cut"></span>
+            <small>Enter 发送</small>
+            <button type="submit" class="primary" id="dsh-send" title="发送 (Enter)" aria-label="发送" disabled><i data-icon="send"></i></button>
+          </div>
+        </form>
+      </section>
+      <section id="notes" class="pane scroll" aria-label="版本批注" hidden></section>
+      <section id="qa" class="pane scroll" aria-label="质检" hidden>
+        <dl class="kpis">
+          <div><dt>脚底锁地</dt><dd id="foot">—</dd></div>
+          <div><dt>最大叠影</dt><dd id="overlap">—</dd></div>
+          <div><dt>峰值响度</dt><dd id="volume">—</dd></div>
+          <div><dt>画幅帧率</dt><dd id="format">—</dd></div>
+        </dl>
+        <small>脚底锁地与最大叠影取自 v2 物理质检。</small>
+        <h2>本版变更</h2><p id="changes"></p>
+        <h2><i data-icon="shield"></i>已核验</h2><ul id="verified"></ul>
+        <h2><i data-icon="eye"></i>导演复核</h2><ul id="pending"></ul>
+      </section>
+    </aside>
+  </main>
+
+  <dialog id="plugin" aria-labelledby="plugin-title">
+    <div class="sheet-header">
+      <h2 id="plugin-title"><i data-icon="plug"></i>插件与设置</h2>
+      <button id="close-sheet" aria-label="关闭面板" title="关闭面板 (Esc)" autofocus><i data-icon="close"></i></button>
+    </div>
+    <div class="sheet-content">
+      <h3 id="plugin-name"></h3>
+      <p class="status"><span class="light"></span><span id="engine-status"></span></p>
+      <h2 id="tools-label">Cordis 工具</h2>
+      <ul id="tools"></ul>
+      <h2>安装插件</h2>
+      <p>首次安装前，请先在终端配置 <code>DEEPSEEK_API_KEY</code> 环境变量。</p>
+      <div class="snippet"><code id="install"></code><button type="button" class="copy"><i data-icon="copy"></i><span>复制</span></button></div>
+      <h2>启动工作台</h2>
+      <div class="snippet"><code id="start"></code><button type="button" class="copy"><i data-icon="copy"></i><span>复制</span></button></div>
+    </div>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

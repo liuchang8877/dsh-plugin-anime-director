@@ -1,0 +1,10 @@
+.dsh-runtime/
+.env
+.env.*
+!.env.example
+node_modules/
+__pycache__/
+*.pyc
+.DS_Store
+studio/_qa_*.png
+studio/_studio_qa_*.png

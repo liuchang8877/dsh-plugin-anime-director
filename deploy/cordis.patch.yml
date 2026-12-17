@@ -1,0 +1,15 @@
+# dsh 0.3 Profile Patch — InkBlade Studio AI Anime Director Plugin
+# Place at: $DSH_HOME/profiles/headless/cordis.patch.yml
+
+- id: agent-default-model
+  config:
+    provider: deepseek-official
+    model: deepseek-flash
+
+- insert:
+    - id: anime-director-studio
+      name: "dsh-plugin-anime-director"
+      config:
+        projectDir: "__DIRECTOR_PROJECT_DIR__"
+        studioUrl: "http://127.0.0.1:8095"
+        pythonBin: "python3"
