@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>InkBlade Afterstrike Offline Baker</title>
+  <style>
+    html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+    canvas { display: block; background: transparent; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/vendor/afterstrike/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="bake-canvas" width="1680" height="720"></canvas>
+  <script type="module">
+    import { AfterstrikeOverlay } from "/afterstrike_overlay.mjs";
+
+    const canvas = document.getElementById("bake-canvas");
+    const overlay = new AfterstrikeOverlay(canvas, {
+      preserveDrawingBuffer: true,
+      enableAudio: false,
+    });
+
+    window.__bakeInit = (width, height, cues) => {
+      canvas.width = width;
+      canvas.height = height;
+      overlay.resize(width, height);
+      overlay.setCues(cues);
+      return { ok: overlay.ready, error: overlay.error || null, count: overlay.cues.length };
+    };
+
+    window.__bakeRenderFrame = (timeSec) => {
+      const active = overlay.renderAt(timeSec);
+      if (!active) return "";
+      return canvas.toDataURL("image/png").slice("data:image/png;base64,".length);
+    };
+
+    window.__bakeReady = true;
+  </script>
+</body>
+</html>

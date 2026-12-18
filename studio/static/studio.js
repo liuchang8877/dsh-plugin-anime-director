@@ -47,7 +47,8 @@ const paths = {
   copy: "M9 9h12v12H9zM15 5V3H3v12h2",
   trash: "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7",
   tool: "M13 5a5 5 0 0 0-1 6L3 19l2 2 8-9a5 5 0 0 0 7-6l-3 3-3-3 3-3a5 5 0 0 0-4 2z",
-  spinner: "M21 12a9 9 0 1 1-9-9"
+  spinner: "M21 12a9 9 0 1 1-9-9",
+  spark: "M12 2l2.2 6.8L21 11l-6.8 2.2L12 20l-2.2-6.8L3 11l6.8-2.2z"
 };
 
 function icon(name) {
@@ -71,6 +72,7 @@ $$("[data-icon]").forEach(node => node.replaceWith(icon(node.dataset.icon)));
 const player = $("#player");
 const viewport = $("#viewport");
 const fxCanvas = $("#fx-canvas");
+const vfxCanvas = $("#vfx-canvas");
 const picker = $("#cut-picker");
 const contact = $("#contact-img");
 const reference = $("#ref-img");
@@ -82,7 +84,8 @@ const sheet = $("#plugin");
 
 const state = {
   cuts: [], cut: null, notes: { comments: [], verdicts: {} }, dsh: null,
-  view: "video", connected: false, busy: false, baking: false
+  view: "video", connected: false, busy: false, baking: false,
+  vfxCues: [], vfxAttack: "silk-reaver", vfxSelected: null, bakingVfx: false
 };
 
 let toastTimer;
@@ -118,7 +121,14 @@ function timecode(sec, decimal = true) {
   return `${Math.floor(ticks / 600)}:${two(Math.floor(ticks / 10) % 60)}${decimal ? "." + ticks % 10 : ""}`;
 }
 
-const titles = { cut_01: "v1 先导样片", cut_02: "v2 物理防穿模", cut_03: "v3 胶片光晕" };
+const titles = {
+  cut_01: "v1 先导样片",
+  cut_02: "v2 物理防穿模",
+  cut_03: "v3 胶片光晕",
+  cut_07: "v7 老日漫一拍三",
+  cut_08: "v8 原生追光版",
+  cut_10: "v10 剧场版刀芒追光",
+};
 const version = cut => titles[cut.cut_id] || `${cut.cut_id} ${cut.title.replace(/^Cut \d+\s*—\s*/, "")}`;
 const label = seg => (seg.label || seg.take_id).split("（")[0].trim();
 const shotName = seg => label(seg).replace(/^镜\s*\d+\s*·\s*/, "").split(/\s+[+→]\s+/)[0];
@@ -254,16 +264,19 @@ let animation;
 function paint() {
   updateReadout();
   renderFxFrame();
+  renderVfxFrame();
   if (!player.paused) animation = requestAnimationFrame(paint);
 }
 player.onplay = player.onpause = () => {
   playbackIcon();
+  if (player.paused) vfxOverlay?.stopAllAudio();
   cancelAnimationFrame(animation);
   paint();
 };
 player.onloadeddata = player.onseeked = () => {
   updateReadout();
   renderFxFrame();
+  renderVfxFrame();
 };
 player.onerror = () => {
   if (state.cut) notify("无法载入成片 · " + state.cut.video_file);
@@ -327,6 +340,7 @@ function setView(view) {
   contact.hidden = view !== "contact";
   zoom(false);
   renderFxFrame();
+  renderVfxFrame();
 }
 $$("[data-view]").forEach(button => button.onclick = () => setView(button.dataset.view));
 
@@ -622,12 +636,316 @@ fxCanvas.addEventListener("webglcontextrestored", () => { initWebGL2(); renderFx
 
 function toggleLook(open = $("#look").inert) {
   if (open && state.view !== "video") setView("video");
+  if (open && !$("#vfx").inert) toggleVfx(false);
   $("#look").inert = !open;
   $("#look").classList.toggle("open", open);
   $("#toggle-look").setAttribute("aria-expanded", open);
 }
 $("#toggle-look").onclick = () => toggleLook();
 $("#close-look").onclick = () => toggleLook(false);
+
+// ── Nightglass Afterstrike 3D WebGL2 VFX Overlay & Controls ──────────────────
+let vfxOverlay = null;
+function initVfxEngine() {
+  if (vfxOverlay || !window.InkBladeVFX) return;
+  const { AfterstrikeOverlay, VFX_CATALOG, VFX_PALETTES } = window.InkBladeVFX;
+  vfxOverlay = new AfterstrikeOverlay(vfxCanvas, { preserveDrawingBuffer: false, enableAudio: true });
+  $("#vfx-engine-lbl").textContent = vfxOverlay.ready
+    ? `Nightglass Afterstrike · ${VFX_CATALOG.length} 套纯光效滤色叠加`
+    : "WebGL2 不可用";
+  const box = $("#vfx-catalog");
+  box.replaceChildren(...VFX_CATALOG.map(item => {
+    const btn = el("button", "vfx-chip");
+    btn.type = "button";
+    btn.dataset.attack = item.id;
+    btn.title = `${item.en} (${item.set}) · ${item.desc}`;
+    btn.setAttribute("aria-pressed", item.id === state.vfxAttack);
+    const dot = el("span", "vfx-dot");
+    dot.style.background = item.color;
+    btn.append(dot, el("span", "", item.name), el("span", "vfx-set", item.set));
+    btn.onclick = () => {
+      state.vfxAttack = item.id;
+      $$(".vfx-chip").forEach(b => b.setAttribute("aria-pressed", b.dataset.attack === item.id));
+    };
+    return btn;
+  }));
+  const palBox = $("#vfx-palettes");
+  palBox.replaceChildren(...VFX_PALETTES.map(pal => {
+    const btn = el("button", "vfx-pal-btn");
+    btn.type = "button";
+    btn.dataset.palette = pal.id;
+    btn.title = pal.desc;
+    const dot = el("span", "vfx-dot");
+    dot.style.background = pal.color;
+    btn.append(dot, el("span", "", pal.name));
+    btn.onclick = () => {
+      const cue = state.vfxCues.find(c => c.id === state.vfxSelected);
+      if (!cue) return;
+      cue.palette = pal.id;
+      syncVfxOverlay();
+    };
+    return btn;
+  }));
+  syncVfxOverlay();
+}
+if (window.InkBladeVFX) initVfxEngine();
+else window.addEventListener("inkblade-vfx-ready", initVfxEngine, { once: true });
+
+function toggleVfx(open = $("#vfx").inert) {
+  if (open && state.view !== "video") setView("video");
+  if (open && !$("#look").inert) toggleLook(false);
+  $("#vfx").inert = !open;
+  $("#vfx").classList.toggle("open", open);
+  $("#toggle-vfx").setAttribute("aria-expanded", open);
+}
+$("#toggle-vfx").onclick = () => toggleVfx();
+$("#close-vfx").onclick = () => toggleVfx(false);
+
+function syncVfxOverlay() {
+  if (vfxOverlay && state.cut) {
+    vfxOverlay.resize(state.cut.width, state.cut.height);
+    state.vfxCues = vfxOverlay.setCues(state.vfxCues);
+  }
+  renderVfxUI();
+  renderVfxFrame();
+}
+
+function renderVfxFrame() {
+  if (!vfxOverlay || !vfxOverlay.ready || state.view !== "video" || !state.cut || !state.vfxCues.length) {
+    vfxCanvas.hidden = true;
+    vfxOverlay?.stopAllAudio();
+    return;
+  }
+  vfxCanvas.hidden = false;
+  vfxOverlay.renderAt(player.currentTime);
+  vfxOverlay.syncAudio(player.currentTime, !player.paused, player.playbackRate || 1, player.muted);
+}
+
+function renderVfxUI() {
+  const byId = window.InkBladeVFX?.VFX_BY_ID || {};
+  const list = $("#vfx-cues");
+  const layer = $("#vfx-layer");
+  list.replaceChildren();
+  layer.replaceChildren();
+  $("#toggle-vfx").classList.toggle("active", state.vfxCues.length > 0);
+  if (state.vfxSelected && !state.vfxCues.some(c => c.id === state.vfxSelected)) {
+    state.vfxSelected = state.vfxCues[0]?.id || null;
+  }
+  if (!state.vfxCues.length) {
+    list.append(el("span", "vfx-empty", "暂无招式特效 · 选一个招式后点右侧「在当前帧添加」，或点「墨刃双连招」"));
+  } else {
+    for (const cue of state.vfxCues) {
+      const spec = byId[cue.attack] || { name: cue.attack, color: "#c084fc" };
+      const pill = el("div", "vfx-cue-pill" + (cue.id === state.vfxSelected ? " selected" : ""));
+      const dot = el("span", "vfx-dot");
+      dot.style.background = spec.color;
+      const lbl = el("span", "", `${timecode(cue.start_sec)} · ${spec.name} (${cue.speed.toFixed(1)}x)`);
+      const del = el("button", "");
+      del.type = "button";
+      del.title = "移除此特效";
+      del.append(icon("close"));
+      del.onclick = e => {
+        e.stopPropagation();
+        state.vfxCues = state.vfxCues.filter(c => c.id !== cue.id);
+        syncVfxOverlay();
+      };
+      pill.onclick = () => {
+        state.vfxSelected = cue.id;
+        if (state.cut) seek(Math.round((cue.start_sec + 0.35) * state.cut.fps));
+        renderVfxUI();
+      };
+      pill.append(dot, lbl, del);
+      list.append(pill);
+
+      if (state.cut) {
+        const mk = el("button", "vfx-marker");
+        mk.type = "button";
+        mk.style.left = clamp(cue.start_sec / state.cut.duration_sec * 100, 100) + "%";
+        mk.style.background = spec.color;
+        mk.style.color = spec.color;
+        mk.title = `3D 特效：${spec.name} @ ${timecode(cue.start_sec)}`;
+        mk.onclick = () => {
+          state.vfxSelected = cue.id;
+          toggleVfx(true);
+          seek(Math.round((cue.start_sec + 0.35) * state.cut.fps));
+          renderVfxUI();
+        };
+        layer.append(mk);
+      }
+    }
+  }
+  const active = state.vfxCues.find(c => c.id === state.vfxSelected);
+  const ctrl = $("#vfx-controls");
+  ctrl.hidden = !active;
+  if (active) {
+    const maxSec = state.cut ? Math.max(1, state.cut.duration_sec) : 15;
+    const setRange = (key, outSel, text, maxOverride) => {
+      const inp = ctrl.querySelector(`[data-vfx="${key}"]`);
+      if (!inp) return;
+      if (maxOverride !== undefined) inp.max = maxOverride;
+      inp.value = active[key];
+      const pct = ((Number(inp.value) - Number(inp.min)) / Math.max(1e-5, Number(inp.max) - Number(inp.min))) * 100;
+      inp.style.setProperty("--level", clamp(pct, 100) + "%");
+      $(outSel).textContent = text;
+    };
+    setRange("start_sec", "#vfx-out-start", active.start_sec.toFixed(2) + "s", maxSec.toFixed(2));
+    setRange("speed", "#vfx-out-speed", active.speed.toFixed(2) + "x");
+    setRange("scale", "#vfx-out-scale", active.scale.toFixed(2));
+    setRange("offset_x", "#vfx-out-x", active.offset_x.toFixed(2));
+    setRange("yaw_deg", "#vfx-out-yaw", `${Math.round(active.yaw_deg)}°`);
+    setRange("opacity", "#vfx-out-op", Math.round(active.opacity * 100) + "%");
+    $$(".vfx-pal-btn").forEach(b => b.setAttribute("aria-pressed", b.dataset.palette === active.palette));
+    $("#vfx-cel-btn").setAttribute("aria-pressed", String(Boolean(active.cel_style)));
+    $("#vfx-step-btn").textContent = active.step_fps <= 8 ? "7.5fps 一拍三" : active.step_fps <= 13 ? "12fps 一拍二" : "24fps 流畅光";
+    $("#vfx-sound-btn").setAttribute("aria-pressed", String(active.sound !== false));
+    $("#vfx-blend-btn").setAttribute("aria-pressed", String(active.blend !== "normal"));
+    $("#vfx-blend-btn").textContent = active.blend === "normal" ? "实体叠层" : "纯光效滤色";
+  }
+  vfxBakeControls();
+}
+
+function vfxBakeControls() {
+  const btn = $("#bake-vfx");
+  btn.disabled = !state.cut || !state.vfxCues.length || state.bakingVfx || state.baking;
+  btn.querySelector(".icon").replaceWith(icon(state.bakingVfx ? "spinner" : "export"));
+  btn.querySelector("span").textContent = state.bakingVfx ? "烘焙中…" : "烘焙 3D 版";
+  $$(".satsuei-btn").forEach(b => b.disabled = !state.cut || state.bakingVfx || state.baking);
+}
+
+$$(".satsuei-btn").forEach(btn => {
+  btn.onclick = async () => {
+    if (!state.cut || state.bakingVfx || state.baking) return;
+    state.bakingVfx = true;
+    vfxBakeControls();
+    notify(`正在以「${btn.textContent.trim()}」原生追光烘焙新版本…`);
+    const data = await request("/api/bake-satsuei", {
+      source_cut_id: state.cut.cut_id,
+      preset: btn.dataset.satsuei,
+    });
+    if (data) {
+      await refresh(data.cut_id);
+      setView("video");
+      notify(`已烘焙原生追光版 · ${data.cut_id}`);
+    }
+    state.bakingVfx = false;
+    vfxBakeControls();
+  };
+});
+
+$("#vfx-add").onclick = () => {
+  if (!state.cut) return;
+  const start = Number(Math.max(0, player.currentTime - 0.15).toFixed(2));
+  const cue = {
+    id: `vfx-${Date.now()}`,
+    attack: state.vfxAttack,
+    palette: state.vfxAttack === "split-second" || state.vfxAttack === "paper-tempest" ? "warm_gold" : "cold_steel",
+    cel_style: false,
+    step_fps: 24,
+    ink_edge: 0,
+    opacity: 0.74,
+    start_sec: start,
+    speed: 1.95,
+    scale: 0.78,
+    yaw_deg: 0,
+    offset_x: 0,
+    offset_y: 0.15,
+    intensity: 1.05,
+    blend: "screen",
+    sound: true,
+    volume: 0.42,
+  };
+  state.vfxCues = [...state.vfxCues, cue];
+  state.vfxSelected = cue.id;
+  syncVfxOverlay();
+  // Jump slightly into the strike so the user immediately sees the 3D WebGL2 effect!
+  seek(Math.min(state.cut.total_frames - 1, Math.round((start + 0.45) * state.cut.fps)));
+};
+
+$("#vfx-combo").onclick = () => {
+  if (!window.InkBladeVFX || !state.cut) return;
+  const dur = state.cut.duration_sec;
+  const ratio = dur < 5 ? 1 : dur / 3.6;
+  state.vfxCues = window.InkBladeVFX.INKBLADE_COMBO_PRESET.map(c => ({
+    ...c,
+    start_sec: Number(Math.min(dur * 0.75, c.start_sec * (dur > 6 ? 1.8 : 1)).toFixed(2)),
+  }));
+  state.vfxSelected = state.vfxCues[0].id;
+  syncVfxOverlay();
+  seek(Math.min(state.cut.total_frames - 1, Math.round((state.vfxCues[0].start_sec + 0.65) * state.cut.fps)));
+  notify("已套用《墨刃》双连招纯光效（冰青剑光 + 暖金斩芒）");
+};
+
+$("#vfx-clear").onclick = () => {
+  state.vfxCues = [];
+  state.vfxSelected = null;
+  syncVfxOverlay();
+};
+
+$$("[data-vfx]").forEach(inp => {
+  inp.oninput = () => {
+    const cue = state.vfxCues.find(c => c.id === state.vfxSelected);
+    if (!cue) return;
+    cue[inp.dataset.vfx] = Number(inp.value);
+    syncVfxOverlay();
+  };
+});
+
+$("#vfx-cel-btn").onclick = () => {
+  const cue = state.vfxCues.find(c => c.id === state.vfxSelected);
+  if (!cue) return;
+  cue.cel_style = cue.cel_style === false;
+  syncVfxOverlay();
+};
+
+$("#vfx-step-btn").onclick = () => {
+  const cue = state.vfxCues.find(c => c.id === state.vfxSelected);
+  if (!cue) return;
+  cue.step_fps = cue.step_fps <= 8 ? 12 : cue.step_fps <= 13 ? 30 : 7.5;
+  syncVfxOverlay();
+};
+
+$("#vfx-sound-btn").onclick = () => {
+  const cue = state.vfxCues.find(c => c.id === state.vfxSelected);
+  if (!cue) return;
+  cue.sound = cue.sound === false;
+  syncVfxOverlay();
+};
+
+$("#vfx-blend-btn").onclick = () => {
+  const cue = state.vfxCues.find(c => c.id === state.vfxSelected);
+  if (!cue) return;
+  cue.blend = cue.blend === "normal" ? "screen" : "normal";
+  syncVfxOverlay();
+};
+
+$("#save-vfx").onclick = async () => {
+  if (!state.cut) return;
+  const btn = $("#save-vfx");
+  btn.disabled = true;
+  const data = await request("/api/vfx", { cut_id: state.cut.cut_id, cues: state.vfxCues });
+  if (data) notify(`已保存 ${state.vfxCues.length} 条 3D 招式特效`);
+  btn.disabled = false;
+};
+
+$("#bake-vfx").onclick = async () => {
+  if (!state.cut || !state.vfxCues.length || state.bakingVfx) return;
+  state.bakingVfx = true;
+  vfxBakeControls();
+  notify("正在通过 WebGL2 逐帧渲染 3D 特效并合成原声音效…");
+  const data = await request("/api/bake-vfx", {
+    source_cut_id: state.cut.cut_id,
+    cues: state.vfxCues,
+  });
+  if (data) {
+    state.vfxCues = [];
+    state.vfxSelected = null;
+    await refresh(data.cut_id);
+    setView("video");
+    notify(`已烘焙 3D 特效新版本 · ${data.cut_id}`);
+  }
+  state.bakingVfx = false;
+  vfxBakeControls();
+};
 
 function applyLook(look) {
   fx = { preset: look.preset, ...PRESETS[look.preset] };
@@ -872,12 +1190,13 @@ function setCutAvailable(available) {
   $("#note-input").disabled = !available;
   mic.disabled = !available || !Speech;
   track.tabIndex = available ? 0 : -1;
-  $$("[data-view='contact'], .playback button, #focus-note, #toggle-look").forEach(b => b.disabled = !available);
+  $$("[data-view='contact'], .playback button, #focus-note, #toggle-look, #toggle-vfx, #save-vfx, #vfx-add, #vfx-combo, #vfx-clear").forEach(b => b.disabled = !available);
 }
 
 function loadCut(cut) {
   player.pause();
   stopSpeech();
+  vfxOverlay?.stopAllAudio();
   state.cut = cut;
   lastFrame = -1;
   picker.value = cut.cut_id;
@@ -888,6 +1207,9 @@ function loadCut(cut) {
   fxCanvas.hidden = true;
   fxCanvas.width = cut.width;
   fxCanvas.height = cut.height;
+  vfxCanvas.width = cut.width;
+  vfxCanvas.height = cut.height;
+  vfxOverlay?.resize(cut.width, cut.height);
   player.poster = `/cuts/${cut.cut_id}_poster.jpg`;
   player.src = "/" + cut.video_file;
   contact.src = "/" + cut.contact_sheet;
@@ -895,6 +1217,9 @@ function loadCut(cut) {
   buildTimeline(cut);
   const matches = !state.look.cut_id || state.look.cut_id === cut.cut_id;
   applyLook(matches ? state.look : { preset: "raw" });
+  const vfxMatches = state.serverVfx && (!state.serverVfx.cut_id || state.serverVfx.cut_id === cut.cut_id);
+  state.vfxCues = vfxMatches ? structuredClone(state.serverVfx.cues || []) : [];
+  syncVfxOverlay();
   updateReadout();
   renderNotes();
   renderQA(cut, state.physics, state.aspect);
@@ -914,11 +1239,13 @@ async function refresh(preferred, history = false) {
   }
   const first = !state.dsh;
   const lookChanged = state.look?.saved_at !== data.look.saved_at;
+  const vfxChanged = state.serverVfx?.saved_at !== data.vfx?.saved_at;
   state.cuts = data.cuts;
   state.notes = data.notes;
   state.aspect = data.aspect_ratio;
   state.physics = data.physics_qa;
   state.look = data.look;
+  state.serverVfx = data.vfx || { cues: [] };
   state.dsh = data.dsh;
   if (first || history) {
     state.busy = data.dsh.busy;
@@ -947,6 +1274,10 @@ async function refresh(preferred, history = false) {
     picker.value = target.cut_id;
     state.cut = target;
     if (lookChanged && (!state.look.cut_id || state.look.cut_id === target.cut_id)) applyLook(state.look);
+    if (vfxChanged && (!state.serverVfx.cut_id || state.serverVfx.cut_id === target.cut_id)) {
+      state.vfxCues = structuredClone(state.serverVfx.cues || []);
+      syncVfxOverlay();
+    }
     renderNotes();
     renderQA(target, state.physics, state.aspect);
   }
@@ -960,6 +1291,7 @@ document.addEventListener("keydown", event => {
   if (sheet.open) return; // Modal dialog handles Escape and focus restoration.
   if (event.key === "Escape") {
     if (!$("#look").inert) toggleLook(false);
+    if (!$("#vfx").inert) toggleVfx(false);
     if (event.target.matches("input,textarea")) event.target.blur();
     return;
   }
@@ -970,6 +1302,7 @@ document.addEventListener("keydown", event => {
     case "arrowright": seek(currentFrame() + 1); break;
     case "c": focusNote(); break;
     case "l": if (!event.repeat) toggleLook(); break;
+    case "v": if (!event.repeat) toggleVfx(); break;
     default: return;
   }
   event.preventDefault();

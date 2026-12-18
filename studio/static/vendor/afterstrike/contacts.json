@@ -1,0 +1,296 @@
+{
+  "upAxis": "Y",
+  "space": "attack-local",
+  "frameRate": 24,
+  "seconds": 5,
+  "attacks": [
+    {
+      "id": "silk-reaver",
+      "title": "Silk Reaver",
+      "contacts": [
+        {
+          "frame": 7,
+          "seconds": 0.2916666666666667,
+          "kind": "sweep",
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "radius": 4.35,
+          "final": false
+        },
+        {
+          "frame": 38,
+          "seconds": 1.5833333333333333,
+          "kind": "return",
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "radius": 3.65,
+          "final": false
+        },
+        {
+          "frame": 68,
+          "seconds": 2.8333333333333335,
+          "kind": "cleave",
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "radius": 4.8,
+          "final": true
+        }
+      ]
+    },
+    {
+      "id": "choir-rail",
+      "title": "Choir Rail",
+      "contacts": [
+        {
+          "frame": 36,
+          "seconds": 1.5,
+          "kind": "ignite",
+          "position": [
+            -3.38,
+            0,
+            2.32
+          ],
+          "radius": 1.78,
+          "final": false
+        },
+        {
+          "frame": 44,
+          "seconds": 1.8333333333333333,
+          "kind": "link",
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "radius": 1.78,
+          "final": false
+        },
+        {
+          "frame": 52,
+          "seconds": 2.1666666666666665,
+          "kind": "exit",
+          "position": [
+            3.38,
+            0,
+            -2.32
+          ],
+          "radius": 1.78,
+          "final": false
+        },
+        {
+          "frame": 61,
+          "seconds": 2.5416666666666665,
+          "kind": "detonate",
+          "position": [
+            3.38,
+            0,
+            -2.32
+          ],
+          "radius": 2.9,
+          "final": true
+        }
+      ]
+    },
+    {
+      "id": "paper-tempest",
+      "title": "Paper Tempest",
+      "contacts": [
+        {
+          "frame": 38,
+          "seconds": 1.5833333333333333,
+          "kind": "pierce",
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "radius": 1,
+          "final": false
+        },
+        {
+          "frame": 45,
+          "seconds": 1.875,
+          "kind": "pierce",
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "radius": 1,
+          "final": false
+        },
+        {
+          "frame": 52,
+          "seconds": 2.1666666666666665,
+          "kind": "pierce",
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "radius": 1,
+          "final": false
+        },
+        {
+          "frame": 59,
+          "seconds": 2.4583333333333335,
+          "kind": "pierce",
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "radius": 1,
+          "final": false
+        },
+        {
+          "frame": 65,
+          "seconds": 2.7083333333333335,
+          "kind": "pierce",
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "radius": 1,
+          "final": false
+        },
+        {
+          "frame": 71,
+          "seconds": 2.9583333333333335,
+          "kind": "pierce",
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "radius": 1,
+          "final": false
+        },
+        {
+          "frame": 76,
+          "seconds": 3.1666666666666665,
+          "kind": "burst",
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "radius": 4.1,
+          "final": true
+        }
+      ]
+    },
+    {
+      "id": "fault-engine",
+      "title": "Fault Engine",
+      "contacts": [
+        {
+          "frame": 60,
+          "seconds": 2.5,
+          "kind": "slam",
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "radius": 3.8,
+          "final": true
+        }
+      ]
+    },
+    {
+      "id": "thorn-rush",
+      "title": "Thorn Rush",
+      "contacts": [
+        {
+          "frame": 18,
+          "seconds": 0.75,
+          "kind": "stab",
+          "position": [
+            3.95,
+            0,
+            -0.9
+          ],
+          "radius": 1.27,
+          "final": false
+        },
+        {
+          "frame": 30,
+          "seconds": 1.25,
+          "kind": "stab",
+          "position": [
+            2.07,
+            0,
+            1.16
+          ],
+          "radius": 1.36,
+          "final": false
+        },
+        {
+          "frame": 40,
+          "seconds": 1.6666666666666667,
+          "kind": "stab",
+          "position": [
+            2.66,
+            0,
+            -0.39
+          ],
+          "radius": 1.45,
+          "final": false
+        },
+        {
+          "frame": 80,
+          "seconds": 3.3333333333333335,
+          "kind": "scatter",
+          "position": [
+            2.66,
+            0,
+            -0.39
+          ],
+          "radius": 3.2,
+          "final": true
+        }
+      ]
+    },
+    {
+      "id": "star-manta",
+      "title": "Star Manta",
+      "contacts": [
+        {
+          "frame": 55,
+          "seconds": 2.2916666666666665,
+          "kind": "dive",
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "radius": 2.2,
+          "final": false
+        },
+        {
+          "frame": 66,
+          "seconds": 2.75,
+          "kind": "breaker",
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "radius": 5.4,
+          "final": true
+        }
+      ]
+    }
+  ]
+}

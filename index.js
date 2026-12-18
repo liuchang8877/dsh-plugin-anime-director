@@ -1,8 +1,8 @@
 /**
- * dsh-plugin-anime-director (v1.0.0)
+ * dsh-plugin-anime-director (v1.1.0)
  * Native DeepSeek Harness (dsh 0.3) Cordis Plugin for InkBlade Studio
  *
- * Exposes 7 native director tools inside dsh:
+ * Exposes 9 native director tools inside dsh:
  *   1. director_project_status — inspect active film, cuts, loudness, Physics3 anti-clipping QA & review count
  *   2. director_read_notes     — read timecode-pinned notes & director verdicts mapped to exact take & frame
  *   3. director_add_note       — pin a timestamped review note onto a cut
@@ -10,6 +10,8 @@
  *   5. director_trim_take      — surgically adjust in/out/trim_head frames of a single take (preserving others!)
  *   6. director_compile_cut    — deterministically compile a cut via render_cut.py & regenerate Contact Sheet
  *   7. director_bake_look_cut  — bake a cpp-3d-styles Look preset into a new versioned Cut (cut_04, cut_05...)
+ *   8. director_set_vfx        — configure Nightglass Afterstrike 3D WebGL2 VFX cues for live Studio preview
+ *   9. director_bake_vfx_cut   — bake 3D Nightglass Afterstrike VFX + 48kHz stereo WAV SFX into a new versioned Cut
  */
 
 import fs from "node:fs";
@@ -98,11 +100,13 @@ function mapTimecodeToTake(cutMeta, tSec) {
 
 function buildDirectorPrompt(cfg) {
   return [
-    "## InkBlade Studio · AI Anime Director Protocol (dsh-plugin-anime-director v1.0)",
+    "## InkBlade Studio · AI Anime Director Protocol (dsh-plugin-anime-director v1.1)",
     `- Active Film Project Dir: \`${cfg.projectDir}\` · Live Review Studio: \`${cfg.studioUrl}\`.`,
     "- **Golden Rule (DIRECTOR.md)**: NEVER delete, regenerate, or alter any take that the director did NOT flag with a timecode comment or explicit instruction. Always prefer minimal surgical edits on the exact flagged take.",
     "- **Workflow**: Start by calling `director_project_status` or `director_read_notes` to read real cuts, Physics3 anti-clipping QA metrics, and timestamped director comments before proposing or making edits.",
-    "- **Optical Look & Baking**: You can preview/save `petergpt/cpp-3d-styles` presets (`raw`, `finish35`, `ukiyo305`, `ink81`, `ember48`) via `director_set_look`, or bake a brand-new versioned Cut (`cut_04`, `cut_05`, ...) via `director_bake_look_cut`.",
+    "- **Optical Look & Baking**: You can preview/save `petergpt/cpp-3d-styles` presets (`raw`, `finish35`, `ukiyo305`, `ink81`, `ember48`) via `director_set_look`, or bake a brand-new versioned Cut via `director_bake_look_cut`.",
+    "- **Anime Satsuei Native Lighting (Recommended for 2D Cel Anime)**: Use `director_bake_satsuei_cut` (`cinema_blade`, `warm_lantern`, `ova_contrast`) to extract real moving blade flashes and practical lantern/shoji glow directly from the source frames—zero pasted 3D shapes, true anime photography quality.",
+    "- **Optional 3D Attack VFX (Nightglass Afterstrike)**: 11 procedural Three.js WebGL2 attacks + 48kHz stereo WAV SFX are also installed for blank/custom shots (`director_set_vfx` / `director_bake_vfx_cut`).",
     "- **Honesty Rule**: Always distinguish what was verified programmatically (frame counts, contact sheet, loudness dB, Physics3 foot-pin 0.0px / alpha overlap %) from subjective human taste (audio feel, dramatic pacing) left for the director.",
     "- Reply concisely in Chinese, stating what you checked, what you changed, and which Cut is ready in InkBlade Studio.",
   ].join("\n");
@@ -342,6 +346,163 @@ export async function apply(ctx, rawConfig) {
         });
         const data = await res.json();
         return data;
+      },
+    },
+    {
+      name: "director_bake_satsuei_cut",
+      description:
+        "Bake Japanese Anime Photography ('Satsuei') native optical lighting (anamorphic blade flare locked to real moving sword flash, dual-temp lantern/blade bloom, subtle volumetric shoji rays) directly from the source cut's own pixels into a brand-new Cut.",
+      parameters: {
+        type: "object",
+        properties: {
+          source_cut_id: { type: "string", description: "Source cut_id (e.g. cut_07)" },
+          preset: { type: "string", enum: ["cinema_blade", "warm_lantern", "ova_contrast"] },
+          streak: { type: "number", minimum: 0, maximum: 1.5 },
+          bloom: { type: "number", minimum: 0, maximum: 1.5 },
+          rays: { type: "number", minimum: 0, maximum: 1.5 },
+          embers: { type: "number", minimum: 0, maximum: 1.5 },
+          title: { type: "string" },
+        },
+        required: ["preset"],
+        additionalProperties: false,
+      },
+      output: { schema: { type: "object", additionalProperties: true }, render: jsonRender },
+      async execute(args) {
+        const res = await fetch(`${cfg.studioUrl.replace(/\/$/, "")}/api/bake-satsuei`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(args),
+          signal: AbortSignal.timeout(240000),
+        });
+        return await res.json();
+      },
+    },
+    {
+      name: "director_set_vfx",
+      description:
+        "Configure Nightglass Afterstrike 3D WebGL2 VFX cues (silk-reaver, paper-tempest, split-second, razor-noon, slipstitch, crownfall, afterbell, choir-rail, fault-engine, thorn-rush, star-manta) into vfx_cues.json for live Studio preview.",
+      parameters: {
+        type: "object",
+        properties: {
+          cut_id: { type: "string", description: "Target cut_id to bind the cues to (e.g. cut_07)" },
+          cues: {
+            type: "array",
+            description: "Ordered list of 3D attack cues (pass empty array to clear)",
+            items: {
+              type: "object",
+              properties: {
+                attack: {
+                  type: "string",
+                  enum: [
+                    "silk-reaver", "paper-tempest", "choir-rail", "fault-engine", "thorn-rush", "star-manta",
+                    "split-second", "razor-noon", "slipstitch", "crownfall", "afterbell",
+                  ],
+                },
+                palette: { type: "string", enum: ["cold_steel", "warm_gold", "crimson_light", "original"] },
+                cel_style: { type: "boolean" },
+                step_fps: { type: "number", minimum: 4, maximum: 30 },
+                ink_edge: { type: "number", minimum: 0, maximum: 1 },
+                opacity: { type: "number", minimum: 0.15, maximum: 1 },
+                start_sec: { type: "number", minimum: 0 },
+                speed: { type: "number", minimum: 0.35, maximum: 3.5 },
+                scale: { type: "number", minimum: 0.25, maximum: 2.5 },
+                yaw_deg: { type: "number", minimum: -180, maximum: 180 },
+                offset_x: { type: "number", minimum: -5, maximum: 5 },
+                offset_y: { type: "number", minimum: -3, maximum: 3 },
+                intensity: { type: "number", minimum: 0.2, maximum: 2.5 },
+                blend: { type: "string", enum: ["screen", "normal"] },
+                sound: { type: "boolean" },
+                volume: { type: "number", minimum: 0, maximum: 1 },
+              },
+              required: ["attack", "start_sec"],
+            },
+          },
+        },
+        required: ["cues"],
+        additionalProperties: false,
+      },
+      output: { schema: { type: "object", additionalProperties: true }, render: jsonRender },
+      async execute(args) {
+        const vfxPayload = {
+          cut_id: args.cut_id || "",
+          cues: (args.cues || []).map((c, i) => ({
+            id: `vfx-${Date.now()}-${i}`,
+            attack: c.attack,
+            palette: c.palette || "cold_steel",
+            cel_style: Boolean(c.cel_style),
+            step_fps: Number(c.step_fps ?? 24),
+            ink_edge: 0,
+            opacity: Number(c.opacity ?? 0.74),
+            start_sec: Number(c.start_sec ?? 0),
+            speed: Number(c.speed ?? 1.95),
+            scale: Number(c.scale ?? 0.78),
+            yaw_deg: Number(c.yaw_deg ?? 0),
+            offset_x: Number(c.offset_x ?? 0),
+            offset_y: Number(c.offset_y ?? 0.15),
+            intensity: Number(c.intensity ?? 1.05),
+            blend: c.blend === "normal" ? "normal" : "screen",
+            sound: c.sound !== false,
+            volume: Number(c.volume ?? 0.42),
+          })),
+          saved_at: new Date().toISOString().replace("T", " ").slice(0, 19),
+        };
+        writeJson(path.join(cfg.projectDir, "vfx_cues.json"), vfxPayload);
+        return { ok: true, vfx: vfxPayload };
+      },
+    },
+    {
+      name: "director_bake_vfx_cut",
+      description:
+        "Bake Nightglass Afterstrike 3D WebGL2 VFX + 48kHz stereo synthesized WAV sound effects onto a source cut and publish a brand-new versioned Cut (e.g. cut_08) live to InkBlade Studio.",
+      parameters: {
+        type: "object",
+        properties: {
+          source_cut_id: { type: "string", description: "Source cut_id (default: latest cut, e.g. cut_07)" },
+          title: { type: "string", description: "Optional human-friendly title for the new VFX cut" },
+          cues: {
+            type: "array",
+            description: "Optional inline cues (if omitted, uses saved vfx_cues.json)",
+            items: {
+              type: "object",
+              properties: {
+                attack: {
+                  type: "string",
+                  enum: [
+                    "silk-reaver", "paper-tempest", "choir-rail", "fault-engine", "thorn-rush", "star-manta",
+                    "split-second", "razor-noon", "slipstitch", "crownfall", "afterbell",
+                  ],
+                },
+                palette: { type: "string", enum: ["cold_steel", "warm_gold", "crimson_light", "original"] },
+                cel_style: { type: "boolean" },
+                step_fps: { type: "number", minimum: 4, maximum: 30 },
+                ink_edge: { type: "number", minimum: 0, maximum: 1 },
+                opacity: { type: "number", minimum: 0.15, maximum: 1 },
+                start_sec: { type: "number", minimum: 0 },
+                speed: { type: "number", minimum: 0.35, maximum: 3.5 },
+                scale: { type: "number", minimum: 0.25, maximum: 2.5 },
+                yaw_deg: { type: "number", minimum: -180, maximum: 180 },
+                offset_x: { type: "number", minimum: -5, maximum: 5 },
+                offset_y: { type: "number", minimum: -3, maximum: 3 },
+                intensity: { type: "number", minimum: 0.2, maximum: 2.5 },
+                blend: { type: "string", enum: ["screen", "normal"] },
+                sound: { type: "boolean" },
+                volume: { type: "number", minimum: 0, maximum: 1 },
+              },
+              required: ["attack", "start_sec"],
+            },
+          },
+        },
+        additionalProperties: false,
+      },
+      output: { schema: { type: "object", additionalProperties: true }, render: jsonRender },
+      async execute(args = {}) {
+        const res = await fetch(`${cfg.studioUrl.replace(/\/$/, "")}/api/bake-vfx`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(args),
+          signal: AbortSignal.timeout(240000),
+        });
+        return await res.json();
       },
     },
   ];

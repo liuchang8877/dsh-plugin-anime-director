@@ -7,6 +7,14 @@
   <title>墨刃 · InkBlade Studio</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/studio.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/vendor/afterstrike/three.module.js"
+      }
+    }
+  </script>
+  <script type="module" src="/afterstrike_overlay.mjs"></script>
   <script defer src="/studio.js"></script>
 </head>
 <body>
@@ -45,6 +53,7 @@
         <div class="viewport" id="viewport">
           <video id="player" preload="auto" playsinline></video>
           <canvas id="fx-canvas" hidden></canvas>
+          <canvas id="vfx-canvas" hidden></canvas>
           <div class="hud shot"><i data-icon="slate"></i><span id="hud-shot"></span></div>
           <div class="hud time"><time id="hud-tc"></time><span id="hud-frame"></span></div>
           <div class="viewer-actions">
@@ -86,6 +95,50 @@
           </div>
         </section>
 
+        <section id="vfx" aria-label="光效与 3D 特效" inert>
+          <div>
+            <div class="vfx-satsuei-bar">
+              <strong><i data-icon="spark"></i>动漫原生追光</strong>
+              <small>自动锁定原片真实刀锋、灯笼与障子门生光，零外挂贴片</small>
+              <button type="button" class="satsuei-btn" data-satsuei="cinema_blade"><i data-icon="spark"></i><span>剧场版刀芒追光</span></button>
+              <button type="button" class="satsuei-btn" data-satsuei="warm_lantern"><i data-icon="spark"></i><span>雪夜灯笼体积光</span></button>
+              <button type="button" class="satsuei-btn" data-satsuei="ova_contrast"><i data-icon="spark"></i><span>90年代OVA高反差</span></button>
+              <button id="close-vfx" aria-label="关闭特效" title="关闭特效 (Esc)"><i data-icon="close"></i></button>
+            </div>
+            <div class="vfx-header">
+              <strong><i data-icon="layers"></i>3D 招式叠层（可选）</strong>
+              <small id="vfx-engine-lbl">Nightglass Afterstrike · 11 套 WebGL2 3D 招式（适合无自带刀光空镜）</small>
+              <button id="vfx-combo"><i data-icon="spark"></i>双连招试看</button>
+              <button id="vfx-clear">清空</button>
+              <button id="save-vfx"><i data-icon="save"></i>保存特效</button>
+              <button class="bake-vfx" id="bake-vfx" disabled><i data-icon="export"></i><span>烘焙 3D 版</span></button>
+            </div>
+            <div class="vfx-catalog" id="vfx-catalog" role="group" aria-label="选择招式特效"></div>
+            <div class="vfx-cue-row">
+              <div class="vfx-cues" id="vfx-cues"></div>
+              <button id="vfx-add" class="vfx-add"><i data-icon="spark"></i><span>在当前帧添加</span></button>
+            </div>
+            <div class="vfx-controls" id="vfx-controls" hidden>
+              <div class="vfx-style-bar">
+                <span class="vfx-bar-lbl">画风融合</span>
+                <div class="vfx-palettes" id="vfx-palettes" role="group" aria-label="色域融合"></div>
+                <div class="vfx-toggles-inline">
+                  <button type="button" id="vfx-cel-btn" aria-pressed="true">赛璐珞描边</button>
+                  <button type="button" id="vfx-step-btn" title="切换抽帧节奏">7.5fps 一拍三</button>
+                  <button type="button" id="vfx-sound-btn" aria-pressed="true"><i data-icon="sound"></i>原声音效</button>
+                  <button type="button" id="vfx-blend-btn" aria-pressed="false">实体赛璐珞</button>
+                </div>
+              </div>
+              <label>触发时刻<output id="vfx-out-start"></output><input type="range" min="0" max="15" step="0.05" data-vfx="start_sec"></label>
+              <label>招式倍速<output id="vfx-out-speed"></output><input type="range" min="0.5" max="3.0" step="0.05" data-vfx="speed"></label>
+              <label>特效缩放<output id="vfx-out-scale"></output><input type="range" min="0.35" max="1.6" step="0.02" data-vfx="scale"></label>
+              <label>水平偏移<output id="vfx-out-x"></output><input type="range" min="-4.5" max="4.5" step="0.05" data-vfx="offset_x"></label>
+              <label>旋转角度<output id="vfx-out-yaw"></output><input type="range" min="-180" max="180" step="2" data-vfx="yaw_deg"></label>
+              <label>不透明度<output id="vfx-out-op"></output><input type="range" min="0.2" max="1.0" step="0.02" data-vfx="opacity"></label>
+            </div>
+          </div>
+        </section>
+
         <div id="timeline">
           <div id="shot-track" role="slider" tabindex="0" aria-label="时间轴" aria-valuemin="0" aria-valuenow="0">
             <div id="ruler"></div>
@@ -93,6 +146,7 @@
             <div id="playhead"></div>
           </div>
           <div id="pin-layer"></div>
+          <div id="vfx-layer"></div>
           <div id="pin-preview" role="tooltip" hidden></div>
         </div>
         <div class="transport">
@@ -109,6 +163,7 @@
             <button data-v="dislike"><i data-icon="repeat"></i>重拍</button>
           </div>
           <div class="direct">
+            <button id="toggle-vfx" aria-expanded="false" aria-controls="vfx" title="原生追光与 3D 特效 (V)"><i data-icon="spark"></i>追光特效</button>
             <button id="toggle-look" aria-expanded="false" aria-controls="look" title="光学调色 (L)"><i data-icon="sliders"></i>光学调色</button>
             <button id="focus-note" title="钉住批注 (C)"><i data-icon="pin"></i>钉住批注</button>
           </div>
@@ -141,6 +196,7 @@
           <button data-q="核对当前项目全部版本和物理防穿模指标，简洁汇报差异。"><i data-icon="layers"></i>核对版本与物理指标<i data-icon="diagonal"></i></button>
           <button data-q="读取当前版本的时间码批注，按镜头给出尽量少改动的修改方案。"><i data-icon="comment"></i>按批注生成修改方案<i data-icon="diagonal"></i></button>
           <button data-q="基于当前版本用飞白水墨 (ink81) 风格烘焙一个新版本成片。"><i data-icon="brush"></i>用飞白水墨烘焙新版<i data-icon="diagonal"></i></button>
+          <button data-q="基于当前版本用动漫摄影原生追光（剧场版刀芒追光）烘焙一个新版本成片，只增强原片真实刀光与灯笼体积光。"><i data-icon="spark"></i>用原生追光烘焙新版<i data-icon="diagonal"></i></button>
         </div>
         <div class="scenery" aria-hidden="true">
           <svg viewBox="0 0 368 162" preserveAspectRatio="xMidYMax slice">

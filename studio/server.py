@@ -33,8 +33,14 @@ PROJECT_DIR = Path(
 CUTS_DIR = PROJECT_DIR / "cuts"
 NOTES_PATH = PROJECT_DIR / "review_notes.json"
 LOOK_PATH = PROJECT_DIR / "look_preset.json"
+VFX_PATH = PROJECT_DIR / "vfx_cues.json"
 EDIT_LIST_PATH = PROJECT_DIR / "edit_list.json"
 DSH_RUNNER = PLUGIN_ROOT / ".dsh-runtime" / "run-dsh.sh"
+VFX_BAKER = PLUGIN_ROOT / "engine" / "bake_afterstrike_vfx.mjs"
+SATSUEI_BAKER = PLUGIN_ROOT / "engine" / "bake_satsuei_light.py"
+
+mimetypes.add_type("application/javascript", ".mjs")
+mimetypes.add_type("audio/wav", ".wav")
 
 HOST = os.environ.get("STUDIO_HOST", "127.0.0.1")
 PORT = int(os.environ.get("STUDIO_PORT", "8095"))
@@ -234,6 +240,224 @@ def bake_look_into_new_cut(params: dict) -> dict:
     return {"ok": True, "cut_id": new_cut_id, "meta": meta}
 
 
+def bake_vfx_into_new_cut(params: dict) -> dict:
+    """Render Nightglass Afterstrike 3D WebGL2 VFX + 48kHz stereo WAV audio offline onto a source Cut."""
+    cuts = list_cuts()
+    if not cuts:
+        return {"ok": False, "error": "当前项目暂无可烘焙特效的基准版本"}
+    src_cut_id = str(params.get("source_cut_id") or cuts[-1]["cut_id"])
+    src_meta = next((c for c in cuts if c["cut_id"] == src_cut_id), cuts[-1])
+    src_mp4 = PROJECT_DIR / src_meta["video_file"]
+    if not src_mp4.exists():
+        return {"ok": False, "error": f"找不到基准成片：{src_meta['video_file']}"}
+
+    cues = params.get("cues")
+    if not cues:
+        saved = read_json(VFX_PATH, {"cues": []})
+        cues = saved.get("cues", [])
+    if not cues:
+        return {"ok": False, "error": "请至少添加 1 条 Nightglass Afterstrike 3D 招式特效"}
+
+    nums = []
+    for c in cuts:
+        m = re.search(r"(\d+)$", c["cut_id"])
+        if m:
+            nums.append(int(m.group(1)))
+    next_num = (max(nums) + 1) if nums else 4
+    new_cut_id = f"cut_{next_num:02d}"
+
+    attack_names = {
+        "silk-reaver": "绯红双斩",
+        "paper-tempest": "折纸旋涡",
+        "choir-rail": "蓝光贯炮",
+        "fault-engine": "熔岩重砸",
+        "thorn-rush": "荆棘花刺",
+        "star-manta": "星鳐破浪",
+        "split-second": "四月裂空",
+        "razor-noon": "钴刺墨迹",
+        "slipstitch": "银针撕裂",
+        "crownfall": "链坠皇冠",
+        "afterbell": "古钟七浪",
+    }
+    labels = " + ".join(attack_names.get(str(c.get("attack")), str(c.get("attack"))) for c in cues[:3])
+    title = str(params.get("title") or f"Cut {next_num:02d} — 3D 特效 ({labels})")
+
+    out_take_rel = f"takes/take_{new_cut_id}_afterstrike.mp4"
+    out_take = PROJECT_DIR / out_take_rel
+    spec_path = CUTS_DIR / f"_{new_cut_id}_vfx_spec.json"
+    write_json(spec_path, {
+        "source_mp4": str(src_mp4),
+        "output_mp4": str(out_take),
+        "cues": cues,
+    })
+
+    res = subprocess.run(
+        ["node", str(VFX_BAKER), str(spec_path)],
+        cwd=str(PLUGIN_ROOT),
+        capture_output=True,
+        text=True,
+        timeout=240,
+    )
+    if res.returncode != 0:
+        return {"ok": False, "error": f"3D 特效烘焙失败: {(res.stderr or res.stdout)[-400:]}"}
+
+    bake_info = {}
+    try:
+        bake_info = json.loads(res.stdout.strip().splitlines()[-1])
+    except Exception:
+        pass
+
+    edit_list = read_json(EDIT_LIST_PATH, {"project": "INKBLADE · 墨刃", "aspect_ratio": "21:9", "cuts": []})
+    new_cut_spec = {
+        "cut_id": new_cut_id,
+        "title": title,
+        "fps": int(src_meta.get("fps", 30)),
+        "width": int(src_meta.get("width", 1680)),
+        "height": int(src_meta.get("height", 720)),
+        "changes_note": (
+            f"基于 {src_cut_id} 叠加 Nightglass Afterstrike WebGL2 3D 招式特效（{labels}），"
+            f"共渲染 {bake_info.get('active_vfx_frames', '?')}/{bake_info.get('frames_rendered', '?')} 帧并混入 48kHz 立体声合成音效。"
+        ),
+        "checked_by_agent": [
+            f"已基于 {src_cut_id} 通过 Three.js WebGL2 逐帧渲染 3D 特效并滤色合成",
+            f"已混入 Afterstrike 48kHz 立体声合成音效：{', '.join(bake_info.get('mixed_sounds', [])) or '静音'}",
+            "已自动重建 4×3 接触表、首帧海报与峰值响度核验",
+        ],
+        "not_checked_by_agent": [
+            "3D 刀光/粒子与 2D 原画击打节拍的主观融合感：请导演在 21:9 播放器逐帧抽查确认"
+        ],
+        "takes": [
+            {
+                "take_id": f"take_{new_cut_id}_afterstrike",
+                "label": f"Afterstrike 3D 特效合成母版 ({labels})",
+                "source": out_take_rel,
+                "trim_head_frames": 0,
+                "in_frame": 0,
+                "out_frame": int(src_meta.get("total_frames", 108)),
+                "engine": f"nightglass-afterstrike ({','.join(str(c.get('attack')) for c in cues)})",
+            }
+        ],
+    }
+    edit_list["cuts"] = [c for c in edit_list.get("cuts", []) if c["cut_id"] != new_cut_id]
+    edit_list["cuts"].append(new_cut_spec)
+    write_json(EDIT_LIST_PATH, edit_list)
+
+    comp = subprocess.run(
+        ["python3", str(PROJECT_DIR / "render_cut.py"), new_cut_id],
+        cwd=str(PROJECT_DIR), capture_output=True, text=True,
+    )
+    if comp.returncode != 0:
+        return {"ok": False, "error": f"render_cut.py 失败: {comp.stderr[-400:]}"}
+
+    subprocess.run([
+        "ffmpeg", "-y", "-v", "error",
+        "-i", str(CUTS_DIR / f"{new_cut_id}.mp4"),
+        "-frames:v", "1", "-q:v", "2", str(CUTS_DIR / f"{new_cut_id}_poster.jpg"),
+    ], check=False)
+
+    meta = read_json(CUTS_DIR / f"{new_cut_id}_meta.json", {})
+    broadcast_event("cuts_updated", {"cut_id": new_cut_id, "meta": meta})
+    return {"ok": True, "cut_id": new_cut_id, "bake": bake_info, "meta": meta}
+
+
+def bake_satsuei_into_new_cut(params: dict) -> dict:
+    """Bake Japanese Anime Photography ('Satsuei') native optical lighting derived from the real frame."""
+    cuts = list_cuts()
+    if not cuts:
+        return {"ok": False, "error": "当前项目暂无可烘焙追光的基准版本"}
+    src_cut_id = str(params.get("source_cut_id") or cuts[-1]["cut_id"])
+    src_meta = next((c for c in cuts if c["cut_id"] == src_cut_id), cuts[-1])
+    src_mp4 = PROJECT_DIR / src_meta["video_file"]
+    if not src_mp4.exists():
+        return {"ok": False, "error": f"找不到基准成片：{src_meta['video_file']}"}
+
+    nums = []
+    for c in cuts:
+        m = re.search(r"(\d+)$", c["cut_id"])
+        if m:
+            nums.append(int(m.group(1)))
+    next_num = (max(nums) + 1) if nums else 4
+    new_cut_id = f"cut_{next_num:02d}"
+
+    preset = str(params.get("preset") or "cinema_blade")
+    preset_labels = {
+        "cinema_blade": "剧场版刀芒追光",
+        "warm_lantern": "雪夜灯笼体积光",
+        "ova_contrast": "90年代OVA高反差光",
+    }
+    label = preset_labels.get(preset, preset)
+    title = str(params.get("title") or f"Cut {next_num:02d} — {label} (Satsuei)")
+
+    out_take_rel = f"takes/take_{new_cut_id}_satsuei.mp4"
+    out_take = PROJECT_DIR / out_take_rel
+    cmd = ["python3", str(SATSUEI_BAKER), str(src_mp4), str(out_take), "--preset", preset]
+    for opt in ("streak", "bloom", "rays", "embers", "contrast"):
+        if params.get(opt) is not None:
+            cmd += [f"--{opt}", str(params[opt])]
+
+    res = subprocess.run(cmd, cwd=str(PLUGIN_ROOT), capture_output=True, text=True, timeout=240)
+    if res.returncode != 0:
+        return {"ok": False, "error": f"原生追光烘焙失败: {(res.stderr or res.stdout)[-400:]}"}
+
+    bake_info = {}
+    try:
+        bake_info = json.loads(res.stdout.strip().splitlines()[-1])
+    except Exception:
+        pass
+
+    edit_list = read_json(EDIT_LIST_PATH, {"project": "INKBLADE · 墨刃", "aspect_ratio": "21:9", "cuts": []})
+    new_cut_spec = {
+        "cut_id": new_cut_id,
+        "title": title,
+        "fps": int(src_meta.get("fps", 30)),
+        "width": int(src_meta.get("width", 1680)),
+        "height": int(src_meta.get("height", 720)),
+        "changes_note": (
+            f"基于 {src_cut_id} 执行动漫摄影部原生追光（{label}）：自动隔离画面内真实刀锋闪光拉出宽银幕刀芒，"
+            f"叠加灯笼/障子门双色温光学泛光与微弱雪夜体积光，零外挂贴片、保留原片清晰手绘线条与原声音效。"
+        ),
+        "checked_by_agent": [
+            f"已基于 {src_cut_id} 逐帧锁定真实刀光与暖色灯笼光源（锚点 {bake_info.get('warm_anchor', [])}）",
+            "已过滤 1-2px 飘雪噪点，确保仅真实刀锋与受击高光产生宽银幕光丝",
+            "已保留原始音轨并自动重建 4×3 接触表与首帧海报",
+        ],
+        "not_checked_by_agent": [
+            "剧场版光晕强度与暗部反差的主观观感：请导演与原版 cut_07 切换对比确认"
+        ],
+        "takes": [
+            {
+                "take_id": f"take_{new_cut_id}_satsuei",
+                "label": f"动漫摄影原生追光母版 ({label})",
+                "source": out_take_rel,
+                "trim_head_frames": 0,
+                "in_frame": 0,
+                "out_frame": int(src_meta.get("total_frames", 108)),
+                "engine": f"satsuei-native-light ({preset})",
+            }
+        ],
+    }
+    edit_list["cuts"] = [c for c in edit_list.get("cuts", []) if c["cut_id"] != new_cut_id]
+    edit_list["cuts"].append(new_cut_spec)
+    write_json(EDIT_LIST_PATH, edit_list)
+
+    comp = subprocess.run(
+        ["python3", str(PROJECT_DIR / "render_cut.py"), new_cut_id],
+        cwd=str(PROJECT_DIR), capture_output=True, text=True,
+    )
+    if comp.returncode != 0:
+        return {"ok": False, "error": f"render_cut.py 失败: {comp.stderr[-400:]}"}
+
+    subprocess.run([
+        "ffmpeg", "-y", "-v", "error",
+        "-i", str(CUTS_DIR / f"{new_cut_id}.mp4"),
+        "-frames:v", "1", "-q:v", "2", str(CUTS_DIR / f"{new_cut_id}_poster.jpg"),
+    ], check=False)
+
+    meta = read_json(CUTS_DIR / f"{new_cut_id}_meta.json", {})
+    broadcast_event("cuts_updated", {"cut_id": new_cut_id, "meta": meta})
+    return {"ok": True, "cut_id": new_cut_id, "bake": bake_info, "meta": meta}
+
+
 def run_dsh_async(prompt: str, cut_id: str) -> None:
     """Invoke isolated dsh 0.3 + dsh-plugin-anime-director and stream real NDJSON events to the Studio UI."""
     try:
@@ -388,12 +612,13 @@ class StudioHandler(BaseHTTPRequestHandler):
                 "cuts": list_cuts(),
                 "notes": read_json(NOTES_PATH, {"comments": [], "verdicts": {}}),
                 "look": read_json(LOOK_PATH, {"preset": "raw", "mode": 0, "halation": 0, "grain": 0, "shadow": 0, "vignette": 0}),
+                "vfx": read_json(VFX_PATH, {"cues": []}),
                 "physics_qa": physics_qa,
                 "cpp_qa": cpp_qa,
                 "dsh": {
                     "installed": DSH_RUNNER.exists(),
                     "plugin_name": "dsh-plugin-anime-director",
-                    "plugin_version": "1.0.0",
+                    "plugin_version": "1.2.0",
                     "model": "deepseek-flash",
                     "busy": _DSH_BUSY.locked(),
                     "tools": [
@@ -404,6 +629,9 @@ class StudioHandler(BaseHTTPRequestHandler):
                         "director_trim_take",
                         "director_compile_cut",
                         "director_bake_look_cut",
+                        "director_bake_satsuei_cut",
+                        "director_set_vfx",
+                        "director_bake_vfx_cut",
                     ],
                     "history": _DSH_HISTORY[-16:],
                     "plugin_root": str(PLUGIN_ROOT),
@@ -500,6 +728,19 @@ class StudioHandler(BaseHTTPRequestHandler):
 
         if path == "/api/bake":
             res = bake_look_into_new_cut(body)
+            return self._send_json(res, status=200 if res.get("ok") else 500)
+
+        if path == "/api/vfx":
+            body["saved_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+            write_json(VFX_PATH, body)
+            return self._send_json({"ok": True, "vfx": body})
+
+        if path == "/api/bake-vfx":
+            res = bake_vfx_into_new_cut(body)
+            return self._send_json(res, status=200 if res.get("ok") else 500)
+
+        if path == "/api/bake-satsuei":
+            res = bake_satsuei_into_new_cut(body)
             return self._send_json(res, status=200 if res.get("ok") else 500)
 
         if path == "/api/dsh/run":

@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-anime-director",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "DeepSeek Harness (dsh 0.3) Cordis plugin for AI Anime Film Directing — Reference Sheet workflow, LangCore Physics3 anti-clipping, cpp-3d-styles optical grading, and InkBlade Studio timecode workbench.",
   "type": "module",
   "main": "./index.js",
